@@ -97,12 +97,12 @@ evaluated when a record is logged, not when the MCP tool runs, so an old
 
 `source` is an exact source-type filter, such as `retriever` or `tool`. The
 tools return JSON text. For `check_freshness` and `check_provenance`, `limit`
-selects the first matching records by ID, not the newest records.
-`list_violations` also applies its limit while querying each violation type,
-then returns at most `limit` deduplicated entries. Its `total_violations` counts
-deduplicated matches from those limited queries before the final list is cut
-down; it is not a trail-wide count. These tools are useful for spot checks; use
-the [CLI](cli.md) when you need to inspect more of the trail.
+selects the newest matching records (most recent first). `list_violations` also
+applies its limit while querying each violation type newest first, deduplicates
+by ID, and returns up to `limit` of the newest entries. Its `total_violations`
+counts deduplicated matches from those limited queries before the final list is
+cut down; it is not a trail-wide count. These tools are useful for spot checks;
+use the [CLI](cli.md) when you need to inspect more of the trail.
 
 ### Resources
 

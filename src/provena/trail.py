@@ -14,7 +14,7 @@ import threading
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
 from provena.exporters.otel import OTelExporter
 from provena.hasher import GENESIS_HASH, ChainHasher, content_hash
@@ -33,7 +33,7 @@ from provena.policy import (
     PolicyEngine,
     PolicyViolation,
 )
-from provena.storage import InMemoryBackend, SQLiteBackend
+from provena.storage import InMemoryBackend, SQLiteBackend, _validate_order
 from provena.validators.freshness import FreshnessChecker
 from provena.validators.provenance import ProvenanceValidator
 
@@ -789,8 +789,12 @@ class ContextTrail:
         limit: int = 100,
         offset: int = 0,
         run_id: str | None = None,
+        order: Literal["asc", "desc"] = "asc",
     ) -> list[dict[str, Any]]:
-        """Return trail rows matching the filters, oldest first.
+        """Return trail rows matching the filters.
+
+        Rows are ordered oldest first when ``order="asc"`` (the default) and
+        newest first when ``order="desc"``.
 
         Naive timestamp bounds are interpreted as UTC, and aware bounds
         are converted to UTC. Both bounds are inclusive.
@@ -804,6 +808,7 @@ class ContextTrail:
             raise ValueError(f"limit must be >= 1, got {limit}")
         if offset < 0:
             raise ValueError(f"offset must be >= 0, got {offset}")
+        normalized_order = _validate_order(order)
 
         start = _utc_query_bound(start)
         end = _utc_query_bound(end)
@@ -818,6 +823,7 @@ class ContextTrail:
                 limit=limit,
                 offset=offset,
                 run_id=run_id,
+                order=normalized_order,
             )
 
         # Buffered mode: pending rows are invisible to the backend until flush.
@@ -836,6 +842,8 @@ class ContextTrail:
                 run_id=run_id,
             )
         ]
+        if normalized_order == "desc":
+            matched.reverse()
         return matched[offset : offset + limit]
 
     def annotate(

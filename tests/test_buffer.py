@@ -413,6 +413,37 @@ class TestContextTrailBuffered:
         assert page[0]["source"] == "tool"
         trail.close()
 
+    def test_buffered_query_order_desc_includes_pending_first(self):
+        trail = ContextTrail(
+            backend="memory", buffered=True, buffer_size=100, flush_interval=60
+        )
+        try:
+            trail.log("flushed-1", source="retriever", source_name="f1")
+            trail.log("flushed-2", source="tool", source_name="f2")
+            trail.log("flushed-3", source="retriever", source_name="f3")
+            trail.flush()
+            trail.log("pending-1", source="tool", source_name="p1")
+            trail.log("pending-2", source="retriever", source_name="p2")
+            trail.log("pending-3", source="tool", source_name="p3")
+
+            desc_rows = trail.query(limit=4, order="desc")
+            assert [r["source_name"] for r in desc_rows] == ["p3", "p2", "p1", "f3"]
+            assert [r["id"] for r in desc_rows] == [-1, -1, -1, 3]
+
+            paged = trail.query(limit=2, offset=2, order="desc")
+            assert [r["source_name"] for r in paged] == ["p1", "f3"]
+
+            tool_desc = trail.query(source="tool", limit=2, order="desc")
+            assert [r["source_name"] for r in tool_desc] == ["p3", "p1"]
+        finally:
+            trail.close()
+
+    @pytest.mark.parametrize("bad_order", ["invalid", "ASC", "DESC", ""])
+    def test_buffered_query_rejects_invalid_order(self, trail_with_buffer, bad_order):
+        trail_with_buffer.log("pending", source="retriever")
+        with pytest.raises(ValueError, match="order must be 'asc' or 'desc'"):
+            trail_with_buffer.query(order=bad_order)
+
     def test_buffered_close_flushes(self):
         trail = ContextTrail(
             backend="memory", buffered=True, buffer_size=100, flush_interval=60

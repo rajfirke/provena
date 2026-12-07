@@ -698,6 +698,35 @@ class TestContextTrailQuery:
         assert len(fresh) == 1
         assert fresh[0]["freshness_status"] == "FRESH"
 
+    def test_query_order_asc_and_desc(self, trail):
+        for i in range(1, 9):
+            trail.log(f"entry_{i}", source="retriever", source_name=f"src_{i}")
+
+        assert [r["source_name"] for r in trail.query(limit=3)] == [
+            "src_1",
+            "src_2",
+            "src_3",
+        ]
+        assert [r["source_name"] for r in trail.query(limit=3, order="asc")] == [
+            "src_1",
+            "src_2",
+            "src_3",
+        ]
+        assert [r["source_name"] for r in trail.query(limit=3, order="desc")] == [
+            "src_8",
+            "src_7",
+            "src_6",
+        ]
+        assert [
+            r["source_name"] for r in trail.query(limit=3, offset=2, order="desc")
+        ] == ["src_6", "src_5", "src_4"]
+
+    @pytest.mark.parametrize("bad_order", ["invalid", "ASC", "DESC", ""])
+    def test_query_rejects_invalid_order(self, memory_trail, bad_order):
+        memory_trail.log("entry", source="retriever")
+        with pytest.raises(ValueError, match="order must be 'asc' or 'desc'"):
+            memory_trail.query(order=bad_order)
+
 
 class TestContextTrailAnnotate:
     def test_annotate_record(self, memory_trail):
