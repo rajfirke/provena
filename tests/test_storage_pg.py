@@ -166,6 +166,43 @@ class TestPostgreSQLBackendQuery:
         results = pg_backend.query(limit=3)
         assert len(results) == 3
 
+    def test_query_order_asc_and_desc(self, pg_backend):
+        for i in range(1, 7):
+            pg_backend.append(
+                _make_record(
+                    content_hash=f"hash{i}",
+                    source="retriever" if i % 2 == 1 else "tool",
+                )
+            )
+        assert [r["content_hash"] for r in pg_backend.query(limit=3)] == [
+            "hash1",
+            "hash2",
+            "hash3",
+        ]
+        assert [r["content_hash"] for r in pg_backend.query(limit=3, order="asc")] == [
+            "hash1",
+            "hash2",
+            "hash3",
+        ]
+        assert [r["content_hash"] for r in pg_backend.query(limit=3, order="desc")] == [
+            "hash6",
+            "hash5",
+            "hash4",
+        ]
+        assert [
+            r["content_hash"] for r in pg_backend.query(limit=2, offset=1, order="desc")
+        ] == ["hash5", "hash4"]
+        assert [
+            r["content_hash"]
+            for r in pg_backend.query(source="retriever", limit=2, order="desc")
+        ] == ["hash5", "hash3"]
+
+    @pytest.mark.parametrize("bad_order", ["invalid", "ASC", "DESC", ""])
+    def test_query_rejects_invalid_order(self, pg_backend, bad_order):
+        pg_backend.append(_make_record())
+        with pytest.raises(ValueError, match="order must be 'asc' or 'desc'"):
+            pg_backend.query(order=bad_order)
+
 
 class TestPostgreSQLBackendAnnotations:
     @pytest.mark.parametrize("has_existing_record", [False, True])

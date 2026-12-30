@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 try:
@@ -12,7 +13,29 @@ try:
 except ImportError:
     FastMCP = None  # type: ignore[assignment]
 
+from provena.models import parse_isoformat
 from provena.trail import ContextTrail
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+_MIN_TS_MICROS = -(10**18)
+
+
+def _timestamp_micros(raw_ts: Any) -> int:
+    if isinstance(raw_ts, datetime):
+        dt = raw_ts
+    elif isinstance(raw_ts, str) and raw_ts:
+        try:
+            dt = parse_isoformat(raw_ts)
+        except ValueError:
+            return _MIN_TS_MICROS
+    else:
+        return _MIN_TS_MICROS
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    else:
+        dt = dt.astimezone(timezone.utc)
+    return (dt - _EPOCH) // timedelta(microseconds=1)
+
 
 _trail: ContextTrail | None = None
 _trail_lock = threading.Lock()
@@ -81,6 +104,7 @@ def create_server(name: str = "provena-governance") -> Any:
             source=source,
             freshness_status=None,
             limit=limit,
+            order="desc",
         )
         stale = [r for r in records if r.get("freshness_status") == "STALE"]
         fresh = [r for r in records if r.get("freshness_status") == "FRESH"]
@@ -128,27 +152,52 @@ def create_server(name: str = "provena-governance") -> Any:
     ) -> str:
         """List context entries with governance violations (STALE/MISSING/INCOMPLETE)."""
         trail = get_trail()
-        stale = trail.query(source=source, freshness_status="STALE", limit=limit)
-        missing = trail.query(source=source, provenance_status="MISSING", limit=limit)
+        stale = trail.query(
+            source=source, freshness_status="STALE", limit=limit, order="desc"
+        )
+        missing = trail.query(
+            source=source, provenance_status="MISSING", limit=limit, order="desc"
+        )
         incomplete = trail.query(
-            source=source, provenance_status="INCOMPLETE", limit=limit
+            source=source, provenance_status="INCOMPLETE", limit=limit, order="desc"
         )
 
-        violations = []
+        entries: list[tuple[tuple[int, int, int, int], dict[str, Any]]] = []
         seen_ids: set[int] = set()
-        for r in stale + missing + incomplete:
-            rid = r["id"]
-            if rid not in seen_ids:
+        seen_hashes: set[str] = set()
+        for idx, r in enumerate(stale + missing + incomplete):
+            rid = int(r["id"])
+            chain_hash = r.get("chain_hash")
+            if rid >= 1 and rid in seen_ids:
+                continue
+            if isinstance(chain_hash, str) and chain_hash and chain_hash in seen_hashes:
+                continue
+            if rid >= 1:
                 seen_ids.add(rid)
-                violations.append(
+            if isinstance(chain_hash, str) and chain_hash:
+                seen_hashes.add(chain_hash)
+
+            # Unflushed buffered entries carry id=-1 and are newer than flushed rows.
+            sort_key = (
+                (0, -_timestamp_micros(r.get("timestamp")), -rid, idx)
+                if rid < 1
+                else (1, 0, -rid, idx)
+            )
+            entries.append(
+                (
+                    sort_key,
                     {
                         "id": rid,
                         "source": r["source"],
                         "source_name": r["source_name"],
                         "provenance_status": r.get("provenance_status", "?"),
                         "freshness_status": r.get("freshness_status", "?"),
-                    }
+                    },
                 )
+            )
+
+        entries.sort(key=lambda item: item[0])
+        violations = [item[1] for item in entries]
 
         return json.dumps(
             {
@@ -188,7 +237,7 @@ def create_server(name: str = "provena-governance") -> Any:
     def check_provenance(source: str | None = None, limit: int = 10) -> str:
         """Check provenance compliance for recent context entries."""
         trail = get_trail()
-        records = trail.query(source=source, limit=limit)
+        records = trail.query(source=source, limit=limit, order="desc")
         valid = [r for r in records if r.get("provenance_status") == "VALID"]
         missing = [r for r in records if r.get("provenance_status") == "MISSING"]
         incomplete = [r for r in records if r.get("provenance_status") == "INCOMPLETE"]
