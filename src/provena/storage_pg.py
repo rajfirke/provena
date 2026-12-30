@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
+
+from provena.storage import _validate_order
 
 SCHEMA_VERSION = 2
 
@@ -317,7 +319,9 @@ class PostgreSQLBackend:
         limit: int = 100,
         offset: int = 0,
         run_id: str | None = None,
+        order: Literal["asc", "desc"] = "asc",
     ) -> list[dict[str, Any]]:
+        normalized_order = _validate_order(order)
         self._check_open()
         clauses: list[str] = []
         params: list[Any] = []
@@ -342,7 +346,11 @@ class PostgreSQLBackend:
             params.append(run_id)
 
         where = " AND ".join(clauses) if clauses else "TRUE"
-        sql = f"SELECT * FROM trail WHERE {where} ORDER BY id ASC LIMIT %s OFFSET %s"
+        direction = "ASC" if normalized_order == "asc" else "DESC"
+        sql = (
+            f"SELECT * FROM trail WHERE {where} ORDER BY id {direction} "
+            "LIMIT %s OFFSET %s"
+        )
         params.extend([limit, offset])
 
         with self._pool.connection() as conn, conn.cursor() as cur:

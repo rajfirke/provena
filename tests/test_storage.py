@@ -80,6 +80,47 @@ def test_query_by_governance_status(request, backend_fixture):
     assert backend.query(provenance_status="missing") == []
 
 
+@pytest.mark.parametrize("backend_fixture", ["memory_backend", "sqlite_backend"])
+def test_query_order_asc_and_desc(request, backend_fixture):
+    backend = request.getfixturevalue(backend_fixture)
+    for i in range(1, 7):
+        backend.append(
+            _make_record(
+                content_hash=f"h{i}",
+                source="retriever" if i % 2 == 1 else "tool",
+            )
+        )
+
+    assert [r["content_hash"] for r in backend.query(limit=3)] == ["h1", "h2", "h3"]
+    assert [r["content_hash"] for r in backend.query(limit=3, order="asc")] == [
+        "h1",
+        "h2",
+        "h3",
+    ]
+    assert [r["content_hash"] for r in backend.query(limit=3, order="desc")] == [
+        "h6",
+        "h5",
+        "h4",
+    ]
+    assert [
+        r["content_hash"] for r in backend.query(limit=2, offset=1, order="desc")
+    ] == ["h5", "h4"]
+    assert [
+        r["content_hash"]
+        for r in backend.query(source="retriever", limit=2, order="desc")
+    ] == ["h5", "h3"]
+
+
+@pytest.mark.parametrize("backend_fixture", ["memory_backend", "sqlite_backend"])
+@pytest.mark.parametrize("bad_order", ["invalid", "ASC", "DESC", ""])
+def test_query_rejects_invalid_order(request, backend_fixture, bad_order):
+    backend = request.getfixturevalue(backend_fixture)
+    backend.append(_make_record())
+
+    with pytest.raises(ValueError, match="order must be 'asc' or 'desc'"):
+        backend.query(order=bad_order)
+
+
 class TestInMemoryBackend:
     def test_append_and_get(self, memory_backend):
         record_id = memory_backend.append(_make_record())

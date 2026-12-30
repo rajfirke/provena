@@ -88,3 +88,29 @@ def test_row_to_dict_leaves_naive_timestamp_alone():
     d = _row_to_dict(cursor, row)
 
     assert d["timestamp"] == "2026-01-01T09:30:00"
+
+
+def test_query_uses_order_asc_and_desc_in_sql():
+    backend = _make_backend_with_mock_pool()
+    cursor = backend._pool.connection.return_value.cursor.return_value
+    cursor.fetchall.return_value = []
+
+    backend.query(limit=5, offset=2)
+    sql_asc, params_asc = cursor.execute.call_args[0]
+    assert "ORDER BY id ASC LIMIT %s OFFSET %s" in sql_asc
+    assert params_asc == [5, 2]
+
+    backend.query(limit=5, offset=2, order="desc")
+    sql_desc, params_desc = cursor.execute.call_args[0]
+    assert "ORDER BY id DESC LIMIT %s OFFSET %s" in sql_desc
+    assert params_desc == [5, 2]
+
+
+@pytest.mark.parametrize("bad_order", ["invalid", "ASC", "DESC", ""])
+def test_query_rejects_invalid_order_without_hitting_pool(bad_order):
+    backend = _make_backend_with_mock_pool()
+
+    with pytest.raises(ValueError, match="order must be 'asc' or 'desc'"):
+        backend.query(order=bad_order)
+
+    backend._pool.connection.assert_not_called()
